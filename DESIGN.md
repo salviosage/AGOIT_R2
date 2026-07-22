@@ -43,19 +43,44 @@ clamps capacity to ≥ 1, doubling can never get stuck at zero.
 
 ## TODO 5 — StrRef.slice
 
-
+Returns a new StrRef over the same owner with absolute offsets
+`_start + rel_start / rel_end` — no bytes copied, which the tests prove by
+mutating the owner and observing the change through the sub-view. Bounds are
+validated as `0 <= rel_start <= rel_end <= length()` before constructing, so a
+bad slice fails loudly instead of producing a silently-clamped or inverted
+view (the rejected alternative was Python-slice-style clamping, which hides
+caller bugs).
 
 ## TODO 6 — StrRef.trim_ascii_in_place
 
-
+Two while loops move `_start` forward and `_end` backward past bytes 32/9 —
+mutating only the bounds, never the owner, since other refs may share it. The
+`_end > _start` guard in the second loop makes the all-whitespace case collapse
+to an empty view instead of crossing the pointers. I trim exactly space and
+tab as specified, not `\r` — a rejected generalization, since CRLF handling
+belongs to the caller and the spec names bytes 32 and 9 only.
 
 ## TODO 7 — StrRef.parse_f64
 
-
+I validate the view's bytes against a numeric whitelist (digits, `+ - . e E`)
+and then delegate to `float()` for the actual conversion. Writing a manual
+mantissa/exponent parser was rejected: hand-rolled float parsing is a classic
+source of last-ulp precision bugs, and the exercise is about view semantics,
+not decimal-to-binary conversion. The whitelist exists because bare `float()`
+is too permissive — it accepts `'inf'`, `'nan'`, `'1_0'`, and padded
+whitespace, none of which are valid in a sensor CSV field. Malformed
+combinations that pass the whitelist (`'1.2.3'`, `'1e'`) still fail in
+`float()` and are re-raised as a clean ValueError.
 
 ## TODO 8 — str_ref_split
 
-
+Iterative: `find_byte` on the remaining view, emit `slice(0, idx)`, continue
+with `slice(idx+1, ...)`. This reuses the two given/implemented primitives
+instead of re-scanning the owner with manual index arithmetic (the rejected
+alternative — more code and a second set of off-by-one opportunities).
+Empty segments are preserved (`b"a,,b"` → three parts) rather than skipped,
+because `parse_sample_line` counts fields to validate the line — collapsing
+empties would turn a malformed `1,,2` into a shape error it can't distinguish.
 
 ## TODO 9 — partition_by_parity
 
