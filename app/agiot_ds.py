@@ -30,8 +30,10 @@ class AgRef:
         return self._vector.at(self._index)
 
     def set(self, value: float) -> None:
-        # >>> TODO 1: write through vector at index
-        raise NotImplementedError("TODO 1")
+        # TODO 1: write through vector at index.
+        if not (0 <= self._index < self._vector._size):
+            raise IndexError("index out of range")
+        _F64.pack_into(self._vector._data, self._index * 8, float(value))
 
 
 class AgVector:
@@ -48,12 +50,17 @@ class AgVector:
         return self._size
 
     def push_back(self, value: float) -> None:
-        # >>> TODO 2: grow if full, then append f64
-        raise NotImplementedError("TODO 2")
+        # TODO 2: grow if full, then append f64.
+        if self._size == self._capacity:
+            self._grow()
+        _F64.pack_into(self._data, self._size * 8, float(value))
+        self._size += 1
 
     def at(self, index: int) -> float:
-        # >>> TODO 3: bounds check, unpack f64 at index
-        raise NotImplementedError("TODO 3")
+        # TODO 3: bounds check, unpack f64 at index.
+        if not (0 <= index < self._size):
+            raise IndexError("index out of range")
+        return _F64.unpack_from(self._data, index * 8)[0]
 
     def at_ref(self, index: int) -> AgRef:
         # DONE — bounds check then hand back a reference into this vector.
@@ -62,8 +69,11 @@ class AgVector:
         return AgRef(self, index)
 
     def _grow(self) -> None:
-        # >>> TODO 4: double capacity, copy raw bytes to new bytearray
-        raise NotImplementedError("TODO 4")
+        # TODO 4: double capacity, copy raw bytes to new bytearray.
+        self._capacity *= 2
+        new_data = bytearray(self._capacity * 8)
+        new_data[: self._size * 8] = self._data[: self._size * 8]
+        self._data = new_data
 
 
 class StrRef:
