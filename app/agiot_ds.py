@@ -90,8 +90,10 @@ class StrRef:
         return self._end - self._start
 
     def slice(self, rel_start: int, rel_end: int) -> StrRef:
-        # >>> TODO 5: return new StrRef into same owner (no copy)
-        raise NotImplementedError("TODO 5")
+        # TODO 5: return new StrRef into same owner (no copy).
+        if not (0 <= rel_start <= rel_end <= self.length()):
+            raise IndexError("slice bounds out of range")
+        return StrRef(self._owner, self._start + rel_start, self._start + rel_end)
 
     def find_byte(self, byte_val: int) -> int:
         """Return index relative to this view, or -1. byte_val is 0-255 (e.g. ord(','))."""
@@ -105,13 +107,27 @@ class StrRef:
 
     def trim_ascii_in_place(self) -> None:
         """Shrink view to trim ASCII space (32) and tab (9) at both ends — mutates bounds only."""
-        # >>> TODO 6
-        raise NotImplementedError("TODO 6")
+        # TODO 6
+        while self._start < self._end and self._owner[self._start] in (32, 9):
+            self._start += 1
+        while self._end > self._start and self._owner[self._end - 1] in (32, 9):
+            self._end -= 1
 
     def parse_f64(self) -> float:
         """Parse ASCII float from view (e.g. b'46.250'). Raise ValueError if invalid."""
-        # >>> TODO 7
-        raise NotImplementedError("TODO 7")
+        # TODO 7
+        if self.length() == 0:
+            raise ValueError("empty field")
+        # Restrict to plain numeric syntax: digits, sign, dot, exponent marker.
+        # This rejects float()-isms like 'inf', 'nan', '1_0', and inner whitespace.
+        for i in range(self._start, self._end):
+            b = self._owner[i]
+            if not (48 <= b <= 57 or b in (43, 45, 46, 101, 69)):  # 0-9 + - . e E
+                raise ValueError("invalid float literal")
+        try:
+            return float(bytes(self._owner[self._start : self._end]))
+        except ValueError:
+            raise ValueError("invalid float literal") from None
 
     def bytes_eq(self, literal: bytes) -> bool:
         # DONE — compare view to literal without allocating a str.
@@ -125,8 +141,16 @@ class StrRef:
 
 def str_ref_split(view: StrRef, sep_byte: int) -> list[StrRef]:
     """Split view by separator byte; return non-owning refs (no str.split)."""
-    # >>> TODO 8
-    raise NotImplementedError("TODO 8")
+    # TODO 8
+    parts: list[StrRef] = []
+    rest = view
+    while True:
+        idx = rest.find_byte(sep_byte)
+        if idx == -1:
+            parts.append(rest)
+            return parts
+        parts.append(rest.slice(0, idx))
+        rest = rest.slice(idx + 1, rest.length())
 
 
 def parse_sample_line(view: StrRef) -> tuple[float, float, float]:
