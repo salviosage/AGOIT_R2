@@ -179,5 +179,15 @@ def partition_by_parity(values: AgVector) -> tuple[AgVector, AgVector]:
     ValueError if any value is not a whole number (e.g. 2.5). Must read
     `values` via .at()/.size() and return two AgVector — not list.
     """
-    # >>> TODO 9
-    raise NotImplementedError("TODO 9")
+    # TODO 9
+    evens = AgVector()
+    odds = AgVector()
+    for i in range(values.size()):
+        value = values.at(i)
+        if not value.is_integer():
+            raise ValueError("value is not a whole number")
+        if int(value) % 2 == 0:
+            evens.push_back(value)
+        else:
+            odds.push_back(value)
+    return evens, odds
