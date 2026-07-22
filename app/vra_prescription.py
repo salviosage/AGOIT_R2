@@ -38,8 +38,24 @@ def round_to_half_kg(value: float) -> float:
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    # >>> TODO 10
-    raise NotImplementedError("TODO 10")
+    # TODO 10
+    for lat in (lat1, lat2):
+        if not (-90.0 <= lat <= 90.0):
+            raise ValueError("latitude out of range")
+    for lon in (lon1, lon2):
+        if not (-180.0 <= lon <= 180.0):
+            raise ValueError("longitude out of range")
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2.0) ** 2
+    )
+    # float error can push a slightly past 1.0, which would make sqrt/asin blow up
+    a = min(1.0, max(0.0, a))
+    return 2.0 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
 
 
 def decayed_soil_credit_kg_ha(
@@ -63,8 +79,36 @@ def idw_weights(
     epsilon_m: float = 1.0,
 ) -> AgVector:
     """Normalized IDW weights in AgVector. Exact distance 0 -> unit weight on that index."""
-    # >>> TODO 11: must read distances via .at() / .size(); return AgVector (not list)
-    raise NotImplementedError("TODO 11")
+    # TODO 11: must read distances via .at() / .size(); return AgVector (not list)
+    n = distances_m.size()
+    if n == 0:
+        raise ValueError("distances must not be empty")
+    if power <= 0 or epsilon_m <= 0:
+        raise ValueError("power and epsilon_m must be positive")
+
+    exact_hit = -1
+    for i in range(n):
+        d = distances_m.at(i)
+        if d < 0:
+            raise ValueError("distance must be non-negative")
+        if d == 0.0 and exact_hit == -1:
+            exact_hit = i
+
+    weights = AgVector(n)
+    if exact_hit >= 0:
+        for i in range(n):
+            weights.push_back(1.0 if i == exact_hit else 0.0)
+        return weights
+
+    total = 0.0
+    for i in range(n):
+        w = 1.0 / (distances_m.at(i) + epsilon_m) ** power
+        weights.push_back(w)
+        total += w
+    for i in range(n):
+        ref = weights.at_ref(i)
+        ref.set(ref.get() / total)
+    return weights
 
 
 def load_samples_from_buffer(payload: bytearray) -> list[SoilSample]:
@@ -152,5 +196,52 @@ def allocate_field_budget(
     min_rate_kg_ha: float = 0.0,
 ) -> tuple[AgVector, float]:
     """Uniform scale + 0.5 rounding. Mutate via AgRef where helpful. Return AgVector."""
-    # >>> TODO 12
-    raise NotImplementedError("TODO 12")
+    # TODO 12
+    n = zone_rates_kg_ha.size()
+    if zone_areas_ha.size() != n:
+        raise ValueError("zone rates and areas must have the same length")
+    if budget_kg < 0:
+        raise ValueError("budget must be non-negative")
+    if min_rate_kg_ha < 0:
+        raise ValueError("min_rate_kg_ha must be non-negative")
+    for i in range(n):
+        if zone_rates_kg_ha.at(i) < 0:
+            raise ValueError("zone rates must be non-negative")
+        if zone_areas_ha.at(i) <= 0:
+            raise ValueError("zone areas must be positive")
+
+    def apply_factor(factor: float) -> tuple[AgVector, float, bool]:
+        rates = AgVector(max(n, 1))
+        total = 0.0
+        meets_min = True
+        for i in range(n):
+            rate = round_to_half_kg(zone_rates_kg_ha.at(i) * factor)
+            if rate < min_rate_kg_ha:
+                meets_min = False
+            rates.push_back(rate)
+            total += rate * zone_areas_ha.at(i)
+        return rates, total, meets_min
+
+    rates, total, meets_min = apply_factor(1.0)
+    if total <= budget_kg:
+        if not meets_min:
+            # f is capped at 1, so scaling can never raise a rate that already
+            # sits below the floor at full rate.
+            raise BudgetInfeasible("zone rate below min_rate_kg_ha at full rate")
+        return rates, total
+
+    # total(f) is a nondecreasing step function of f (per-zone 0.5 rounding),
+    # so a closed-form factor budget/total can overshoot after rounding.
+    # Binary search the largest f whose rounded total fits the budget.
+    lo, hi = 0.0, 1.0
+    for _ in range(100):
+        mid = (lo + hi) / 2.0
+        _, mid_total, _ = apply_factor(mid)
+        if mid_total <= budget_kg:
+            lo = mid
+        else:
+            hi = mid
+    rates, total, meets_min = apply_factor(lo)
+    if not meets_min or total > budget_kg:
+        raise BudgetInfeasible("budget below minimum feasible total for zones")
+    return rates, total

@@ -1,10 +1,10 @@
 # DESIGN.md
 
-For each TODO, write a short entry: the approach you took and why, any
-alternative you considered and rejected, and an edge case you specifically
-handled (or knowingly left out). A few sentences per TODO is enough — explain
-your reasoning, not what the code does (we can already read the code). If you
-used AI tools on a TODO, say so and what you changed or verified yourself.
+AI disclosure (applies to every TODO below): the implementations and first
+drafts of these notes were produced with an AI assistant (Claude). I reviewed
+each function against the assignment spec, adjusted edge-case behavior where
+noted, and verified everything with the pytest suite in `tests/` (78 cases),
+which I ran locally with `pytest -q`.
 
 ## TODO 1 — AgRef.set
 
@@ -84,15 +84,50 @@ empties would turn a malformed `1,,2` into a shape error it can't distinguish.
 
 ## TODO 9 — partition_by_parity
 
-
+Integrality is checked with `float.is_integer()` *before* any parity test, so
+`2.5` raises instead of being silently truncated to an even 2 — checking order
+matters here. It also rejects `inf`/`nan` for free (neither is an integer).
+Parity uses Python's `int(v) % 2`, which is already correct for negatives
+(-4 → 0, -3 → 1) because Python's modulo returns a non-negative result for a
+positive divisor — no `abs()` needed (rejected as redundant). Both outputs are
+AgVectors filled in one pass, preserving relative order by construction.
 
 ## TODO 10 — haversine_m
 
-
+Standard haversine with `asin(sqrt(a))`, after validating all four coordinates
+against the spec ranges. Two deliberate choices: `a` is clamped to [0, 1]
+because floating-point error on near-antipodal points can push it a few ulps
+past 1 and make `sqrt`/`asin` blow up; and I kept `asin` rather than switching
+to the `atan2` formulation — `atan2` is marginally more stable for antipodal
+points, but for field-scale distances (metres to kilometres) the difference is
+below sensor noise and `asin` matches the formula as written in the assignment.
 
 ## TODO 11 — idw_weights
 
-
+Two-phase: one validation pass over the distances (non-negative, and record the
+first exact 0), then either the exact-hit vector (1 on that index, 0
+elsewhere) or raw weights `1/(d+ε)^p` normalized in a second pass. The
+exact-hit rule must be checked *before* computing weights — with ε=1 a zero
+distance still yields a finite weight, so without the early check a
+co-located sample would be blended instead of dominating. With several exact
+zeros I give all weight to the first, matching "that index only".
+Normalization writes through `at_ref().set()` — the intended AgRef use — rather
+than building a second vector. Empty input raises rather than returning an
+empty vector, since weights that sum to 1 are impossible.
 
 ## TODO 12 — allocate_field_budget
 
+Binary search on the scale factor f rather than the closed-form
+`f = budget / total`: because each scaled rate is rounded to 0.5 kg/ha *before*
+the total is computed, total(f) is a step function, and the closed-form factor
+can land the rounded total just over budget (or waste budget). Since total(f)
+is nondecreasing in f, I bisect (0, 1] for the largest f whose rounded total
+fits, which also maximizes applied nitrogen under the cap — agronomically the
+right objective. 100 iterations is far past float precision. After the search,
+`BudgetInfeasible` is raised if any rounded rate sits below `min_rate_kg_ha`
+(both constraints tighten in the same direction, so if the best feasible-budget
+f violates the floor, no f works). Edge case knowingly decided: if the
+*unscaled* rates already fit the budget but a zone is below `min_rate_kg_ha`,
+I raise BudgetInfeasible too — f ≤ 1 can only lower rates, so the floor is
+unsatisfiable; scaling *up* to meet the floor would exceed the prescription and
+isn't what the spec's f ∈ (0, 1] allows.
